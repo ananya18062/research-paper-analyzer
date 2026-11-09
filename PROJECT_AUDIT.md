@@ -65,3 +65,8 @@ The mandated Windows probes were run. `python --version` fails because `python` 
 The pinned requirements are in `backend/requirements.txt`. Python 3.11 is the documented target. The official Python.org 3.11.9 Windows x64 installer is listed at https://www.python.org/downloads/release/python-3119/; Python.org notes this was the final 3.11 release with Windows installers and that it has been superseded. This audit recommends 3.11.9 only to reproduce the exact recorded environment; choose a currently maintained runtime only after validating all pinned wheels, especially `faiss-cpu==1.8.0`.
 
 No backend, health endpoint, PDF, RAG, frontend, export, or test execution could proceed without Python. See `ENVIRONMENT_RESTORATION.md` for command output and the verification checklist. The 11 test cases remain unrun, not passed.
+
+## Git follow-up — 2026-11-09
+
+The workspace was initialized as a local Git repository on main and the current project snapshot was committed as  071adf. .venv/, uploaded PDFs, and generated RAG cache files are ignored. The connected GitHub tools lack repository creation, and no remote was added; GitHub publication remains pending. The initial no-Git observation above describes the pre-initialization audit state.
+

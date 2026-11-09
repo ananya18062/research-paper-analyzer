@@ -69,4 +69,5 @@ Because Python is unavailable, no dependencies could be installed or queried. `p
 ## Remaining blockers
 
 - User authorization is required before downloading/installing Python or packages, per the supplied task instructions.
-- GitHub repository creation is not available through the connected GitHub tools. The local workspace is not currently a Git repository. Repository creation and publication remain pending; no project data has been uploaded.
+- GitHub repository creation is not available through the connected GitHub tools, and the browser window was minimized and not controllable through the current session. The workspace was initialized as a local Git repository and committed on `main` as `0071adf` (`Document project audit and environment restoration status`). `.venv/`, `uploads/` PDFs, and `backend/.rag_cache/` are excluded. No GitHub remote was added and no project data was uploaded; remote repository creation/publication remains pending.
+
