@@ -27,3 +27,5 @@ Thumbs.db
 .venv/
 backend/.rag_cache/
 .rag_cache/
+
+.venv.recovery-20261109/

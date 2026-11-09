@@ -965,6 +965,7 @@ def answer_question(
 
     # ── Query understanding ───────────────────────────────────────────────────
     intents   = classify_intent(query) if not intent_hint else [intent_hint]
+    intent    = intents[0] if intents else ""
     preferred = preferred_sections_for_query(query)
 
     # ── Retrieve ──────────────────────────────────────────────────────────────
