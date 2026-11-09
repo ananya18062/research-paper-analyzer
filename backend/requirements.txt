@@ -1,0 +1,13 @@
+# Research Paper Analyzer — Python dependencies
+# Install all with: pip install -r backend/requirements.txt
+
+flask==3.0.3
+flask-cors==4.0.1
+werkzeug==3.0.3
+pdfplumber==0.11.4
+pymupdf==1.24.9
+
+# RAG stack (Phase 4–8)
+sentence-transformers==3.0.1
+faiss-cpu==1.8.0
+numpy==1.26.4

@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Research Paper Content Analyzer</title>
+  <meta name="description" content="Extract, structure, compare and analyze academic research papers." />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Source+Serif+4:wght@400;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+  <!-- ════════════════════════════════════
+       HEADER
+  ════════════════════════════════════ -->
+  <header class="app-header" role="banner">
+    <div class="app-header__inner">
+
+      <div class="app-header__brand">
+        <svg class="brand-icon" width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="6" fill="rgba(255,255,255,.18)"/>
+          <path d="M7 8h14M7 12h14M7 16h9M7 20h11" stroke="white" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="22" cy="20" r="4.5" fill="#60a5fa"/>
+          <path d="M20.5 20l1.2 1.2 2-2.4" stroke="white" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div>
+          <h1 class="app-header__title">Research Paper Content Analyzer</h1>
+          <p class="app-header__sub">EXTRACT &bull; STRUCTURE &bull; COMPARE &bull; ANALYZE</p>
+        </div>
+      </div>
+
+      <div class="app-header__right">
+        <nav class="app-header__nav" aria-label="Main navigation">
+          <a href="#" class="app-header__nav-link" id="nav-dashboard">Dashboard</a>
+          <a href="#" class="app-header__nav-link" id="nav-read">Library</a>
+          <a href="#" class="app-header__nav-link" id="nav-compare">Compare</a>
+          <a href="#" class="app-header__nav-link" id="nav-patterns">Patterns</a>
+          <a href="#" class="app-header__nav-link" id="nav-gaps">Research Gaps</a>
+          <a href="#" class="app-header__nav-link" id="nav-export">Export</a>
+        </nav>
+        <div class="app-header__status" id="server-status" aria-live="polite">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span id="status-label">Connecting…</span>
+          <span class="status-detail" id="status-detail" hidden></span>
+        </div>
+      </div>
+
+    </div>
+  </header>
+
+  <!-- ════════════════════════════════════
+       APP LAYOUT
+  ════════════════════════════════════ -->
+  <div class="app-layout">
+
+    <!-- ══ SIDEBAR ══ -->
+    <aside class="sidebar" id="sidebar" aria-label="Paper library">
+
+      <!-- Upload -->
+      <div class="sidebar-upload-card">
+        <div class="sidebar-upload-header">
+          <span class="sidebar-upload-header__title">Paper Library</span>
+          <button class="upload-trigger-btn" id="upload-trigger-btn" title="Upload new papers">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
+              <path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+            </svg>
+            Upload
+          </button>
+        </div>
+
+        <!-- Upload area (collapsed by default when papers exist, shown when trigger clicked) -->
+        <div class="upload-area-wrap" id="upload-area-wrap">
+          <p class="upload-area__hint" id="upload-size-hint">PDF files · max 3 MB each</p>
+
+          <div class="drop-zone" id="drop-zone" role="button" tabindex="0"
+               aria-label="Drag and drop PDF files here or click Browse">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <circle cx="14" cy="14" r="14" fill="#eff6ff"/>
+              <path d="M14 8v10M10 12l4-4 4 4" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M8 20h12" stroke="#3b82f6" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <span class="drop-zone__primary">Drag &amp; drop PDFs here</span>
+            <span class="drop-zone__or">or</span>
+            <label class="btn btn--sm btn--outline" for="file-input">Browse Files</label>
+            <input type="file" id="file-input" name="papers" accept=".pdf,application/pdf" multiple hidden aria-label="Select PDF files"/>
+          </div>
+
+          <ul class="file-queue" id="file-queue" hidden aria-label="Selected files" aria-live="polite"></ul>
+
+          <div class="upload-actions" id="upload-actions" hidden>
+            <button class="btn btn--primary btn--full" id="upload-btn" aria-label="Analyze selected papers">
+              Analyze Papers
+            </button>
+            <button class="btn btn--ghost btn--sm" id="clear-btn">Clear</button>
+          </div>
+
+          <div class="progress-wrap" id="progress-wrap" hidden aria-live="polite">
+            <div class="progress-bar" id="progress-bar" role="progressbar"></div>
+            <p class="progress-label" id="progress-label">Processing…</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Paper count -->
+      <div class="sidebar-papers-header" id="papers-section-label" hidden>
+        <span>Analyzed Papers</span>
+        <span class="paper-count" id="paper-count"></span>
+      </div>
+
+      <!-- Paper list -->
+      <div class="sidebar-card" id="paper-list-card" hidden>
+        <ul class="paper-list" id="paper-list" role="listbox" aria-label="Select a paper"></ul>
+      </div>
+
+      <!-- Tools -->
+      <div class="sidebar-tools" id="tools-section-label" hidden>
+        <p class="sidebar-tools__label">Analysis Tools</p>
+        <div id="compare-action" hidden>
+          <button class="tool-btn" id="compare-btn" aria-label="Compare papers">
+            <span class="tool-btn__icon">⚖️</span>
+            <div><div class="tool-btn__name">Compare Papers</div><div class="tool-btn__desc">Side-by-side comparison</div></div>
+          </button>
+        </div>
+        <div id="gap-action" hidden>
+          <button class="tool-btn" id="gap-btn" aria-label="Research gaps">
+            <span class="tool-btn__icon">🔍</span>
+            <div><div class="tool-btn__name">Research Gaps</div><div class="tool-btn__desc">Explicit, repeated &amp; possible</div></div>
+          </button>
+        </div>
+        <div id="library-action" hidden>
+          <button class="tool-btn" id="library-btn" aria-label="Search library">
+            <span class="tool-btn__icon">🔎</span>
+            <div><div class="tool-btn__name">Search &amp; Filter</div><div class="tool-btn__desc">Find papers by keyword</div></div>
+          </button>
+        </div>
+        <div id="export-action" hidden>
+          <button class="tool-btn" id="export-btn" aria-label="Export analysis">
+            <span class="tool-btn__icon">📥</span>
+            <div><div class="tool-btn__name">Export Analysis</div><div class="tool-btn__desc">CSV · JSON · Text</div></div>
+          </button>
+        </div>
+      </div>
+      <div id="tools-card" hidden></div><!-- kept for JS hooks -->
+
+    </aside>
+
+    <!-- ══ MAIN CONTENT ══ -->
+    <main class="content" id="content-area" role="main">
+
+      <!-- Welcome state -->
+      <div class="empty-state" id="empty-state">
+        <div class="welcome-panel">
+          <div class="welcome-panel__head">
+            <div class="welcome-panel__badge">Research Analysis Platform</div>
+            <h2 class="welcome-panel__title">Research Paper Content Analyzer</h2>
+            <p class="welcome-panel__desc">
+              Upload research-paper PDFs to automatically extract metadata, sections, methodologies,
+              datasets, results, limitations and research insights — with full evidence traceability.
+            </p>
+            <button class="btn btn--primary" onclick="document.getElementById('upload-area-wrap').style.display='block';document.getElementById('drop-zone').focus()">
+              Upload Your First Paper
+            </button>
+          </div>
+
+          <div class="welcome-steps">
+            <div class="welcome-step">
+              <div class="welcome-step__num">1</div>
+              <div class="welcome-step__icon">📄</div>
+              <strong>Upload PDFs</strong>
+              <span>Drop one or more research papers</span>
+            </div>
+            <div class="welcome-step">
+              <div class="welcome-step__num">2</div>
+              <div class="welcome-step__icon">⚙️</div>
+              <strong>Auto-Analysis</strong>
+              <span>Text extraction, metadata &amp; sections</span>
+            </div>
+            <div class="welcome-step">
+              <div class="welcome-step__num">3</div>
+              <div class="welcome-step__icon">📖</div>
+              <strong>Read &amp; Navigate</strong>
+              <span>Browse sections and full content</span>
+            </div>
+            <div class="welcome-step">
+              <div class="welcome-step__num">4</div>
+              <div class="welcome-step__icon">🔬</div>
+              <strong>Compare &amp; Discover</strong>
+              <span>Patterns, comparisons, research gaps</span>
+            </div>
+          </div>
+
+          <div class="welcome-integrity">
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="#16a34a" aria-hidden="true"><path d="M6 0l1.5 4.5H12L8.5 7l1.5 4.5L6 9 1.5 11.5 3 7 0 4.5h4.5z"/></svg>
+            All information extracted from papers — nothing fabricated
+          </div>
+        </div>
+      </div>
+
+      <!-- Paper detail -->
+      <div class="paper-workspace" id="paper-detail" hidden>
+
+        <!-- Paper hero -->
+        <div class="paper-hero" id="paper-hero" role="region" aria-label="Paper overview">
+          <div class="paper-hero__inner">
+            <div class="paper-hero__meta" id="paper-hero-meta"></div>
+            <h2 class="paper-hero__title" id="paper-hero-title">—</h2>
+            <div class="paper-hero__tags" id="paper-hero-tags"></div>
+          </div>
+          <div class="paper-hero__coverage" id="paper-hero-coverage"></div>
+        </div>
+
+        <!-- Section nav (sticky pill tabs) -->
+        <nav class="section-nav" id="section-nav" aria-label="Paper sections">
+          <div class="section-nav__inner">
+            <div class="section-nav__legend" aria-hidden="true">
+              <span><span class="legend-dot found"></span>Extracted</span>
+              <span><span class="legend-dot missing"></span>Not found</span>
+            </div>
+            <div class="section-nav__scroll" role="tablist"></div>
+            <div class="section-nav__actions">
+              <button class="snav-action-btn" id="expand-all-btn" title="Expand all sections">Expand All</button>
+              <button class="snav-action-btn" id="collapse-all-btn" title="Collapse all sections">Collapse</button>
+            </div>
+          </div>
+        </nav>
+
+        <!-- Paper body -->
+        <div class="paper-body" id="paper-body" aria-live="polite"></div>
+
+      </div>
+
+      <!-- Comparison view -->
+      <div class="compare-view" id="compare-view" hidden role="region" aria-label="Paper comparison">
+        <div class="view-header view-header--purple">
+          <div class="view-header__left">
+            <h2 class="view-header__title">⚖️ Paper Comparison</h2>
+            <span class="view-header__sub" id="compare-sub"></span>
+          </div>
+          <div class="view-header__actions">
+            <button class="btn btn--ghost-white btn--sm" id="compare-settings-btn">⚙️ Change Selection</button>
+            <button class="btn btn--ghost-white btn--sm" id="compare-close-btn">✕ Close</button>
+          </div>
+        </div>
+
+        <div class="compare-filters" id="compare-filters" role="group" aria-label="Row filters">
+          <span class="compare-filters__label">Show:</span>
+          <label class="cfilter"><input type="checkbox" id="cf-all" checked> All rows</label>
+          <label class="cfilter"><input type="checkbox" id="cf-found"> Found in all</label>
+          <label class="cfilter"><input type="checkbox" id="cf-differ"> Differ between papers</label>
+        </div>
+
+        <div class="compare-table-wrap" id="compare-table-wrap" role="region" tabindex="0"></div>
+      </div>
+
+      <!-- Gap analysis view (tabbed) -->
+      <div class="gap-workspace" id="gap-view" hidden role="region" aria-label="Research gap assistance">
+        <!-- Gap header and tabs injected by JS -->
+      </div>
+
+      <!-- Dashboard view -->
+      <div class="dashboard-view" id="dashboard-view" hidden role="region" aria-label="Dashboard"></div>
+
+      <!-- Library view -->
+      <div class="library-view" id="library-view" hidden role="region" aria-label="Paper library"></div>
+
+    </main>
+  </div>
+
+  <!-- ════════════════════════════════════
+       FOOTER
+  ════════════════════════════════════ -->
+  <footer class="app-footer" role="contentinfo">
+    <div class="app-footer__inner">
+      <span class="app-footer__name">Research Paper Content Analyzer</span>
+      <span>·</span>
+      <span>v1.0 · B.Tech Research Project</span>
+      <span>·</span>
+      <span>All analysis traceable to source paper content</span>
+    </div>
+  </footer>
+
+  <!-- ════════════════════════════════════
+       COMPARE MODAL
+  ════════════════════════════════════ -->
+  <div class="modal-overlay" id="modal-overlay" hidden aria-modal="true" role="dialog" aria-labelledby="modal-title">
+    <div class="modal">
+      <div class="modal__header">
+        <h3 class="modal__title" id="modal-title">Select Papers to Compare</h3>
+        <button class="modal__close" id="modal-close-btn" aria-label="Close">✕</button>
+      </div>
+      <p class="modal__hint">Choose 2 or more papers, then select fields to compare.</p>
+      <div class="modal__section">
+        <div class="modal__section-title" id="modal-papers-label">Papers <span class="modal__section-hint">(min 2)</span></div>
+        <ul class="modal-paper-list" id="modal-paper-list" aria-labelledby="modal-papers-label"></ul>
+      </div>
+      <div class="modal__section">
+        <div class="modal__section-title">Fields to compare</div>
+        <div class="modal-field-grid" id="modal-field-grid"></div>
+      </div>
+      <div class="modal__footer">
+        <button class="btn btn--ghost btn--sm" id="modal-cancel-btn">Cancel</button>
+        <button class="btn btn--purple" id="modal-confirm-btn">⚖️ Run Comparison</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════════════════════
+       EXPORT MODAL
+  ════════════════════════════════════ -->
+  <div class="modal-overlay" id="export-modal-overlay" hidden aria-modal="true" role="dialog" aria-labelledby="export-modal-title">
+    <div class="modal">
+      <div class="modal__header">
+        <h3 class="modal__title" id="export-modal-title">Export Research Analysis</h3>
+        <button class="modal__close" id="export-modal-close" aria-label="Close">✕</button>
+      </div>
+      <p class="modal__hint">Export structured data. Missing values shown as "Not found". No fabrication.</p>
+      <div class="modal__section">
+        <div class="modal__section-title">Scope</div>
+        <div class="export-scope-group" role="group">
+          <label class="export-scope-item"><input type="radio" name="export-scope" value="current" checked> Current paper only</label>
+          <label class="export-scope-item"><input type="radio" name="export-scope" value="all"> All analyzed papers</label>
+        </div>
+      </div>
+      <div class="modal__section">
+        <div class="modal__section-title">Format</div>
+        <div class="export-format-group" role="group">
+          <label class="export-format-item"><input type="radio" name="export-format" value="json" checked> JSON <small>(complete structured data)</small></label>
+          <label class="export-format-item"><input type="radio" name="export-format" value="csv"> CSV <small>(one row per paper)</small></label>
+          <label class="export-format-item"><input type="radio" name="export-format" value="text"> Plain Text <small>(readable report)</small></label>
+        </div>
+      </div>
+      <div class="modal__footer">
+        <button class="btn btn--ghost btn--sm" id="export-modal-cancel">Cancel</button>
+        <button class="btn btn--primary" id="export-modal-confirm">📥 Download</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
+  <script src="js/main.js"></script>
+
+  <script>
+  // ── Nav wiring ──────────────────────────────────────────────
+  const setActiveHeaderNav = link => {
+    document.querySelectorAll('.app-header__nav-link').forEach(item => {
+      const active = item === link;
+      item.classList.toggle('active', active);
+      if (active) item.setAttribute('aria-current', 'page');
+      else item.removeAttribute('aria-current');
+    });
+  };
+
+  document.getElementById('nav-read').addEventListener('click', e => {
+    e.preventDefault();
+    const idx = window._activePaperIdx ?? -1;
+    if (typeof selectPaper === 'function' && idx >= 0) {
+      selectPaper(idx);
+      setActiveHeaderNav(e.currentTarget);
+    } else if (typeof openLibrary === 'function') {
+      openLibrary();
+      setActiveHeaderNav(e.currentTarget);
+    }
+  });
+  document.getElementById('nav-compare').addEventListener('click', e => {
+    e.preventDefault();
+    const btn = document.getElementById('compare-btn');
+    if (btn && !btn.closest('[hidden]')) {
+      btn.click();
+      setActiveHeaderNav(e.currentTarget);
+    }
+  });
+  document.getElementById('nav-patterns').addEventListener('click', e => {
+    e.preventDefault();
+    const btn = document.getElementById('patterns-btn');
+    if (btn && !btn.closest('[hidden]')) {
+      btn.click();
+      setActiveHeaderNav(e.currentTarget);
+    }
+  });
+  document.getElementById('nav-gaps').addEventListener('click', e => {
+    e.preventDefault();
+    const btn = document.getElementById('gap-btn');
+    if (btn && !btn.closest('[hidden]')) {
+      btn.click();
+      setActiveHeaderNav(e.currentTarget);
+    }
+  });
+  document.getElementById('nav-export').addEventListener('click', e => {
+    e.preventDefault();
+    const btn = document.getElementById('export-btn');
+    if (btn && !btn.closest('[hidden]')) btn.click();
+    else if (typeof showToast === 'function') showToast('Analyze a paper before exporting.', 'info');
+  });
+  document.getElementById('nav-dashboard').addEventListener('click', e => {
+    e.preventDefault();
+    const btn = document.getElementById('dashboard-btn');
+    if (btn && !btn.closest('[hidden]')) {
+      btn.click();
+      setActiveHeaderNav(e.currentTarget);
+    }
+  });
+
+  // ── Upload trigger ──────────────────────────────────────────
+  // Show/hide upload area when "Upload" button in sidebar is clicked
+  document.getElementById('upload-trigger-btn').addEventListener('click', () => {
+    const wrap = document.getElementById('upload-area-wrap');
+    wrap.classList.toggle('upload-area-wrap--open');
+  });
+
+  // ── Expand / Collapse all sections ──────────────────────────
+  document.getElementById('expand-all-btn').addEventListener('click', () => {
+    document.querySelectorAll('.cp-section__body').forEach(b => {
+      b.classList.add('open');
+      b.previousElementSibling?.classList.add('open');
+    });
+  });
+  document.getElementById('collapse-all-btn').addEventListener('click', () => {
+    document.querySelectorAll('.cp-section__body').forEach(b => {
+      b.classList.remove('open');
+      b.previousElementSibling?.classList.remove('open');
+    });
+  });
+  </script>
+</body>
+</html>

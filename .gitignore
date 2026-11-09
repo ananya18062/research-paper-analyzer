@@ -1,0 +1,29 @@
+# Python virtual environment
+venv/
+env/
+.env/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Uploaded files (keep the folder, ignore its contents)
+uploads/*
+!uploads/.gitkeep
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE files
+.vscode/
+.idea/
+
+# Environment variable files (may contain secrets)
+.env
+*.env
+
+# Local Python virtual environment and generated RAG indexes
+.venv/
+backend/.rag_cache/
+.rag_cache/
