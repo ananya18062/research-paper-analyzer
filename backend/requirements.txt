@@ -11,3 +11,6 @@ pymupdf==1.24.9
 sentence-transformers==3.0.1
 faiss-cpu==1.8.0
 numpy==1.26.4
+
+# Production WSGI server
+gunicorn==22.0.0
