@@ -12,7 +12,14 @@
 "use strict";
 
 // ── Configuration ─────────────────────────────────────────────────────────────
-const API_BASE = "http://127.0.0.1:5000";
+// In production the frontend is served by the same Flask server, so we use a
+// relative base.  Locally (file:// or a separate dev server) we fall back to
+// the local Flask address.  To override for a custom deployment set the global
+// window.API_BASE_OVERRIDE before this script is loaded.
+const API_BASE = window.API_BASE_OVERRIDE
+  || (location.hostname === "127.0.0.1" || location.hostname === "localhost"
+      ? "http://127.0.0.1:5000"
+      : "");
 
 // Navigation groups: defines order and display of sections in the nav bar
 const NAV_GROUPS = [
@@ -735,6 +742,14 @@ function appendSectionPanel(icon, label, fieldData, key, startOpen) {
   const detBadge  = found ? _buildDetectionBadge(detMethod, conf) : "";
   const evidence  = fieldData?.evidence ?? "";
   const srcSec    = fieldData?.source_section ?? "";
+  const currentPaper = analyzedPapers[activePaperIdx];
+  const evidenceStatus = currentPaper?.pipeline_status === "error"
+    ? "Extraction Error"
+    : !found || !text.trim()
+      ? "Not Found"
+      : (fieldData?.source_pages?.length || evidence)
+        ? "Partially Verified"
+        : "Insufficient Evidence";
 
   const panel = document.createElement("div");
   panel.className = "cp-section";
@@ -764,6 +779,7 @@ function appendSectionPanel(icon, label, fieldData, key, startOpen) {
     <div class="cp-section__left">
       <span class="cp-section__icon">${icon}</span>
       <span class="cp-section__title">${escHtml(label)}</span>
+      <span class="conf-badge ${evidenceStatus === "Not Found" ? "low" : "medium"}" title="Evidence presence is traceable; semantic correctness has not been manually benchmarked">${evidenceStatus}</span>
       ${origLine}${srcLine}
       ${detBadge}
     </div>
@@ -780,7 +796,9 @@ function appendSectionPanel(icon, label, fieldData, key, startOpen) {
   if (!found || !text.trim()) {
     const notice = document.createElement("div");
     notice.className   = "missing-notice";
-    notice.textContent = "This section was not found in the paper.";
+    notice.textContent = evidenceStatus === "Extraction Error"
+      ? "Extraction Error: this paper could not be analyzed."
+      : "Not Found: this field was not detected in the extracted paper text.";
     body.appendChild(notice);
   } else {
     if (fieldData?.summary) {
@@ -1210,7 +1228,7 @@ function buildCompareTable(papers) {
     // Value cells
     values.forEach(fieldData => {
       const td = document.createElement("td");
-      td.appendChild(buildCmpCell(fieldData, fd.type));
+      td.appendChild(buildCmpCell(fieldData, fd.type, paper.pipeline_status));
       tr.appendChild(td);
     });
 
@@ -1224,14 +1242,22 @@ function buildCompareTable(papers) {
   applyCompareFilter();
 }
 
-function buildCmpCell(fieldData, type) {
+function buildCmpCell(fieldData, type, pipelineStatus = "") {
   const wrap = document.createElement("div");
   wrap.className = "cmp-cell";
+
+  if (pipelineStatus === "error") {
+    const errorStatus = document.createElement("span");
+    errorStatus.className = "conf-badge low";
+    errorStatus.textContent = "Extraction Error";
+    wrap.appendChild(errorStatus);
+    return wrap;
+  }
 
   if (!fieldData?.found) {
     const nf = document.createElement("span");
     nf.className   = "cmp-not-found";
-    nf.textContent = "Not found";
+    nf.textContent = "Not Found";
     wrap.appendChild(nf);
     return wrap;
   }
@@ -1288,6 +1314,13 @@ function buildCmpCell(fieldData, type) {
     span.textContent = String(value);
     wrap.appendChild(span);
   }
+
+  const status = document.createElement("span");
+  const hasTrace = Boolean(fieldData.source_pages?.length || fieldData.evidence);
+  status.className = `conf-badge ${hasTrace ? "medium" : "low"}`;
+  status.textContent = hasTrace ? "Partially Verified" : "Insufficient Evidence";
+  status.title = "Source provenance is shown when available; semantic correctness is not manually benchmarked.";
+  wrap.appendChild(status);
 
   return wrap;
 }
@@ -1525,12 +1558,12 @@ function computePatterns(papers) {
         if (fieldKeys.includes(fd.key)) {
           const f = paper[fd.group]?.[fd.key];
           if (f?.found && f.value && typeof f.value === "string") {
-            texts.push(f.value.toLowerCase());
+            texts.push({ text: f.value.toLowerCase(), original_text: f.value, field: fd.label, source_pages: f.source_pages || [] });
           }
         }
       }
     }
-    return texts.join(" ");
+    return texts;
   }
 
   function scanKeywords(papers, keywordList, fieldKeys) {
@@ -1538,18 +1571,41 @@ function computePatterns(papers) {
     const results = {};
 
     keywordList.forEach(({ canonical }) => {
-      results[canonical] = { count: 0, papers: [] };
+      results[canonical] = { count: 0, papers: [], evidence: [] };
     });
 
+    function findVariant(text, variants) {
+      for (const variant of variants) {
+        const needle = variant.toLowerCase();
+        const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const expression = needle.length <= 4 && /^[a-z0-9]+$/i.test(needle)
+          ? new RegExp(`(?<!\\w)${escaped}(?!\\w)`, "i")
+          : new RegExp(escaped, "i");
+        const match = expression.exec(text);
+        if (match) return { variant, index: match.index };
+      }
+      return null;
+    }
+
     papers.forEach(paper => {
-      const text  = getFieldTexts(paper, fieldKeys);
+      const fieldTexts = getFieldTexts(paper, fieldKeys);
       const title = getTitle(paper);
 
       keywordList.forEach(({ canonical, variants }) => {
-        const found = variants.some(v => text.includes(v.toLowerCase()));
-        if (found) {
+        const matches = fieldTexts.map(item => ({ item, hit: findVariant(item.text, variants) }))
+          .filter(match => match.hit);
+        if (matches.length > 0) {
           results[canonical].count++;
           results[canonical].papers.push(title);
+          matches.slice(0, 3).forEach(({ item, hit }) => {
+            const start = Math.max(0, hit.index - 100);
+            results[canonical].evidence.push({
+              paper: title,
+              field: item.field,
+              source_pages: item.source_pages,
+              excerpt: item.original_text.slice(start, start + 320),
+            });
+          });
         }
       });
     });
@@ -1667,16 +1723,22 @@ function buildPatternCard(title, data, totalPapers) {
 
   const tbody = document.createElement("tbody");
 
-  data.forEach(({ canonical, count, papers: paperTitles }) => {
+  data.forEach(({ canonical, count, papers: paperTitles, evidence = [] }) => {
     const pct = Math.round((count / totalPapers) * 100);
+    const evidenceRows = evidence.slice(0, 6).map(item => {
+      const pages = item.source_pages?.length ? ` · page${item.source_pages.length > 1 ? "s" : ""} ${item.source_pages.join(", ")}` : " · page not available";
+      return `<li><strong>${escHtml(item.paper)}</strong> · ${escHtml(item.field)}${escHtml(pages)}<br>${escHtml(item.excerpt)}</li>`;
+    }).join("");
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
       <td>
         <span class="pattern-term">${escHtml(canonical)}</span>
+        <span class="conf-badge medium">Partially Verified · detected mention</span>
         <span class="pattern-papers" title="${escHtml(paperTitles.join(', '))}">
           ${escHtml(paperTitles.slice(0, 2).join(', '))}${paperTitles.length > 2 ? ` +${paperTitles.length - 2} more` : ''}
         </span>
+        ${evidenceRows ? `<details><summary>View source evidence</summary><ul>${evidenceRows}</ul></details>` : ""}
       </td>
       <td class="pt-count">
         <span class="pt-count-badge ${count === totalPapers ? 'all' : count > 1 ? 'some' : 'one'}">
@@ -1765,6 +1827,7 @@ function computeGaps(papers) {
       result.explicit_gaps.push({
         paper:     title,
         field:     "Research Gap section",
+        source_pages: gapField.source_pages || [],
         text:      gapField.value,
         chars:     gapField.char_count || 0,
         words:     gapField.word_count || 0,
@@ -1779,6 +1842,7 @@ function computeGaps(papers) {
         result.explicit_gaps.push({
           paper:  title,
           field:  fk.charAt(0).toUpperCase() + fk.slice(1),
+          source_pages: f.source_pages || [],
           text:   sentences.join(" "),
           chars:  sentences.join(" ").length,
           words:  sentences.join(" ").split(/\s+/).length,
@@ -1825,7 +1889,7 @@ function computeGaps(papers) {
         theme:       label,
         paper_count: matching.length,
         papers:      matching,
-        note:        `This limitation / concern appears in ${matching.length} of ${papers.length} papers.`,
+        note:        `Author-stated limitation or future-work wording matched this lexical theme in ${matching.length} of ${papers.length} loaded papers. This is a candidate signal, not evidence of a literature gap.`,
       });
     }
   });
@@ -1838,21 +1902,21 @@ function computeGaps(papers) {
 
     // 3a. Missing sections across all papers
     const IMPORTANT_SECTIONS = [
-      { key: "research_gap",       label: "No dedicated Research Gap section",   group: "research_info" },
-      { key: "limitations",        label: "No Limitations section",              group: "direction_info" },
-      { key: "future_work",        label: "No Future Work section",              group: "direction_info" },
-      { key: "evaluation_metrics", label: "No Evaluation Metrics section",       group: "technical_info" },
+      { key: "research_gap",       label: "Research Gap section not detected",   group: "research_info" },
+      { key: "limitations",        label: "Limitations section not detected",     group: "direction_info" },
+      { key: "future_work",        label: "Future Work section not detected",     group: "direction_info" },
+      { key: "evaluation_metrics", label: "Evaluation Metrics section not detected", group: "technical_info" },
     ];
 
     IMPORTANT_SECTIONS.forEach(({ key, label, group }) => {
       const missing = papers.filter(p => !(p[group]?.[key]?.found)).map(getTitle);
       if (missing.length > 0) {
         result.possible_gaps.push({
-          type:     "Missing section",
+          type:     "Extraction coverage observation",
           label,
-          evidence: `${missing.length}/${papers.length} paper(s) lack this section: ${missing.slice(0,3).join(", ")}${missing.length > 3 ? "..." : ""}`,
+          evidence: `${missing.length}/${papers.length} paper(s) have no mapped field for this section: ${missing.slice(0,3).join(", ")}${missing.length > 3 ? "..." : ""}`,
           severity: missing.length === papers.length ? "high" : "medium",
-          note:     "System observation: absence of a section may indicate this area is under-explored in the reviewed papers.",
+          note:     "The section detector did not map a field. Alternate terminology or extraction failure may explain this; it is not evidence that the topic is absent or under-explored.",
         });
       }
     });
@@ -1871,7 +1935,7 @@ function computeGaps(papers) {
           label:    "Papers use different datasets — direct comparison may be limited",
           evidence: datasets.map(d => d.title).join(", "),
           severity: "medium",
-          note:     "System observation: when papers use different datasets, it is difficult to directly compare their results. A study using a common benchmark may fill this gap.",
+          note:     "Different detected datasets may limit direct result comparison. This is a comparability observation, not a research gap claim.",
         });
       }
     }
@@ -1889,7 +1953,7 @@ function computeGaps(papers) {
           label:    `Not all papers use the same evaluation metrics (e.g. ${inconsistent.slice(0,3).join(", ")})`,
           evidence: "Based on detected evaluation metrics across loaded papers.",
           severity: "low",
-          note:     "System observation: inconsistent evaluation metrics make it difficult to compare performance fairly across papers.",
+          note:     "Different detected metrics may limit direct performance comparison. This is a comparability observation, not a research gap claim.",
         });
       }
     }
@@ -1998,9 +2062,9 @@ function renderGapView(gaps) {
 
   // ── Repeated Gaps ─────────────────────────────────────────────────────────
   gapView.appendChild(buildGapSection(
-    "🔁 Repeated Gaps (Across Multiple Papers)",
+    "🔁 Repeated Author-Stated Themes (Candidate Signals)",
     "gap-type--repeated",
-    "Limitation or future-work themes that appear in 2 or more papers. Repetition suggests a recognised, persistent challenge.",
+    "Lexical matches in author-stated limitation or future-work text across 2 or more papers. This does not establish a literature gap.",
     gaps.repeated_gaps.length > 0
       ? gaps.repeated_gaps.map(g => buildRepeatedGapCard(g, gaps.paper_count))
       : [buildEmptyCard("No repeated limitation themes were detected across 2+ papers.")],
@@ -2008,7 +2072,7 @@ function renderGapView(gaps) {
 
   // ── Possible Gaps ─────────────────────────────────────────────────────────
   gapView.appendChild(buildGapSection(
-    "💡 System-Identified Possible Gaps",
+    "💡 Candidate Cross-Paper Signals · Not Literature Gaps",
     "gap-type--possible",
     "Observations inferred by the system from comparing paper structures and content. These are NOT findings — they are starting points for your own investigation.",
     gaps.possible_gaps.length > 0
@@ -2040,8 +2104,8 @@ function buildExplicitGapCard(g) {
   const card = document.createElement("div");
   card.className = "gap-card gap-card--explicit";
   card.innerHTML = `
-    <div class="gap-card__badge explicit-badge">EXPLICIT GAP</div>
-    <div class="gap-card__source">📄 <strong>${escHtml(g.paper)}</strong> · from <em>${escHtml(g.field)}</em></div>
+    <div class="gap-card__badge explicit-badge">AUTHOR-STATED PASSAGE</div>
+    <div class="gap-card__source">📄 <strong>${escHtml(g.paper)}</strong> · from <em>${escHtml(g.field)}</em>${g.source_pages?.length ? ` · page${g.source_pages.length > 1 ? "s" : ""} ${escHtml(g.source_pages.join(", "))}` : " · page not available"}</div>
     <div class="gap-card__text">${escHtml(g.text)}</div>
     <div class="gap-card__stats">${g.words} words · ${g.chars} characters</div>
   `;
@@ -2054,7 +2118,7 @@ function buildRepeatedGapCard(g, totalPapers) {
   const card = document.createElement("div");
   card.className = "gap-card gap-card--repeated";
   card.innerHTML = `
-    <div class="gap-card__badge repeated-badge">REPEATED GAP</div>
+    <div class="gap-card__badge repeated-badge">REPEATED AUTHOR-STATED THEME</div>
     <div class="gap-card__label">${escHtml(g.theme)}</div>
     <div class="gap-card__papers">
       <span class="gap-count">${g.paper_count}/${totalPapers} papers</span>
@@ -2072,7 +2136,7 @@ function buildPossibleGapCard(g) {
   const card = document.createElement("div");
   card.className = "gap-card gap-card--possible";
   card.innerHTML = `
-    <div class="gap-card__badge possible-badge">POSSIBLE GAP <span class="gap-sev ${sevClass}">${g.severity}</span></div>
+    <div class="gap-card__badge possible-badge">CANDIDATE SIGNAL · NOT A VERIFIED GAP <span class="gap-sev ${sevClass}">${g.severity}</span></div>
     <div class="gap-card__type-label">${escHtml(g.type)}</div>
     <div class="gap-card__label">${escHtml(g.label)}</div>
     <div class="gap-card__evidence">Evidence: ${escHtml(g.evidence)}</div>
@@ -2545,6 +2609,10 @@ function renderDashboard(s) {
     </div>
   `;
   dashboardViewEl.appendChild(header);
+  const coverageNote = document.createElement("p");
+  coverageNote.className = "dash-disclaimer";
+  coverageNote.textContent = "Field coverage counts detected fields. It does not measure whether extracted values are correct.";
+  dashboardViewEl.appendChild(coverageNote);
   document.getElementById("dash-close-btn").addEventListener("click", () => {
     dashboardViewEl.hidden = true;
     if (activePaperIdx >= 0) {
@@ -2843,9 +2911,9 @@ function buildGapsSummary(s) {
   const counts = document.createElement("div");
   counts.className = "dash-stat-grid";
   [
-    { label: "Explicit Gaps",         val: g.explicit_gaps.length,  icon: "📌", cls: "explicit-badge" },
-    { label: "Repeated Gaps",         val: g.repeated_gaps.length,  icon: "🔁", cls: "repeated-badge" },
-    { label: "Possible System Gaps",  val: g.possible_gaps.length,  icon: "💡", cls: "possible-badge" },
+    { label: "Author-Stated Passages", val: g.explicit_gaps.length, icon: "📌", cls: "explicit-badge" },
+    { label: "Repeated Theme Signals", val: g.repeated_gaps.length, icon: "🔁", cls: "repeated-badge" },
+    { label: "Candidate Cross-Paper Signals", val: g.possible_gaps.length, icon: "💡", cls: "possible-badge" },
   ].forEach(({ label, val, icon, cls }) => {
     const pill = document.createElement("div");
     pill.className = "dash-stat dash-stat--gap";
@@ -2867,7 +2935,7 @@ function buildGapsSummary(s) {
   if (g.repeated_gaps.length > 0) {
     const h = document.createElement("p");
     h.style.cssText = "font-size:.8rem;font-weight:700;color:var(--green);margin:.9rem 0 .4rem;";
-    h.textContent   = "🔁 Repeated Gap Themes (appearing in ≥2 papers)";
+    h.textContent   = "🔁 Repeated author-stated themes (candidate signals)";
     wrap.appendChild(h);
 
     const tWrap = document.createElement("div");
@@ -2906,7 +2974,7 @@ function buildGapsSummary(s) {
   if (g.possible_gaps.length > 0) {
     const h = document.createElement("p");
     h.style.cssText = "font-size:.8rem;font-weight:700;color:var(--blue);margin:.9rem 0 .4rem;";
-    h.textContent   = "💡 System-Identified Possible Gaps";
+    h.textContent   = "💡 Candidate cross-paper signals · not literature gaps";
     wrap.appendChild(h);
 
     const list = document.createElement("div");
@@ -2961,7 +3029,7 @@ selectPaper = function(idx) {
 // ── Traceability label constants ──────────────────────────────────────────────
 const LABEL_SOURCE   = '<span class="trace-label trace-label--source">SOURCE EXTRACT</span>';
 const LABEL_SYSTEM   = '<span class="trace-label trace-label--system">SYSTEM ANALYSIS</span>';
-const LABEL_POSSIBLE = '<span class="trace-label trace-label--possible">POSSIBLE GAP</span>';
+const LABEL_POSSIBLE = '<span class="trace-label trace-label--possible">CANDIDATE SIGNAL · NOT A VERIFIED GAP</span>';
 
 // ── Academic warning bar (reusable) ───────────────────────────────────────────
 function buildAcademicWarning(customText) {
@@ -2995,9 +3063,9 @@ renderGapView = function(gaps) {
     <div class="gap-disclaimer">
       <strong>Academic integrity notice:</strong>
       This tool presents three clearly distinguished types of observations:
-      ${LABEL_SOURCE} Explicit Gaps — extracted directly from paper text ·
-      ${LABEL_SYSTEM} Repeated Gaps — same theme in ≥2 papers ·
-      ${LABEL_POSSIBLE} Possible System-Identified Gaps — inferred by comparing papers.
+      ${LABEL_SOURCE} Author-stated passages — extracted from paper text ·
+      ${LABEL_SYSTEM} Repeated author-stated themes — lexical matches across papers ·
+      ${LABEL_POSSIBLE} Candidate cross-paper signals — not verified literature gaps.
       <em>None of these replace your own academic judgment. Always verify against source papers.</em>
     </div>
   `;
@@ -3014,9 +3082,9 @@ renderGapView = function(gaps) {
 
   // ── Explicit Gaps ─────────────────────────────────────────────────────────
   gapView.appendChild(buildGapSection(
-    "📌 Explicit Research Gaps",
+    "📌 Author-Stated Gap Passages",
     "gap-type--explicit",
-    "Extracted directly from the papers' own text. These are statements the authors themselves wrote about gaps or limitations.",
+    "Passages extracted from research-gap, introduction, or conclusion fields. Verify that each passage actually states a gap or limitation.",
     gaps.explicit_gaps.length > 0
       ? gaps.explicit_gaps.map(g => buildExplicitGapCardV2(g))
       : [buildEmptyCard("No explicit research gap statements were extracted from the loaded papers.")],
@@ -3024,9 +3092,9 @@ renderGapView = function(gaps) {
 
   // ── Repeated Gaps ─────────────────────────────────────────────────────────
   gapView.appendChild(buildGapSection(
-    "🔁 Repeated Gaps (Across Multiple Papers)",
+    "🔁 Repeated Author-Stated Themes (Candidate Signals)",
     "gap-type--repeated",
-    "Limitation or future-work themes that appear in 2 or more papers. Repetition suggests a recognised, persistent challenge.",
+    "Lexical matches in author-stated limitation or future-work text across 2 or more papers. This does not establish a literature gap.",
     gaps.repeated_gaps.length > 0
       ? gaps.repeated_gaps.map(g => buildRepeatedGapCardV2(g, gaps.paper_count))
       : [buildEmptyCard("No repeated limitation themes were detected across 2+ papers.")],
@@ -3034,7 +3102,7 @@ renderGapView = function(gaps) {
 
   // ── Possible Gaps ─────────────────────────────────────────────────────────
   gapView.appendChild(buildGapSection(
-    "💡 System-Identified Possible Gaps",
+    "💡 Candidate Cross-Paper Signals · Not Literature Gaps",
     "gap-type--possible",
     "Observations inferred by the system from comparing paper structures and content. These are NOT findings — they are starting points for your own investigation.",
     gaps.possible_gaps.length > 0
@@ -3057,11 +3125,11 @@ function buildExplicitGapCardV2(g) {
   card.innerHTML = `
     <div class="gap-card__header-row">
       ${LABEL_SOURCE}
-      <div class="gap-card__badge explicit-badge">EXPLICIT GAP</div>
+      <div class="gap-card__badge explicit-badge">AUTHOR-STATED PASSAGE</div>
     </div>
     <div class="gap-card__source">
       📄 <strong>${escHtml(g.paper)}</strong>
-      · Section: <em>${escHtml(g.field)}</em>
+      · Section: <em>${escHtml(g.field)}</em>${g.source_pages?.length ? ` · page${g.source_pages.length > 1 ? "s" : ""} ${escHtml(g.source_pages.join(", "))}` : " · page not available"}
     </div>
     <div class="gap-card__summary">
       <strong>Extracted statement:</strong>
@@ -3108,7 +3176,7 @@ function buildRepeatedGapCardV2(g, totalPapers) {
   card.innerHTML = `
     <div class="gap-card__header-row">
       ${LABEL_SYSTEM}
-      <div class="gap-card__badge repeated-badge">REPEATED GAP</div>
+      <div class="gap-card__badge repeated-badge">REPEATED AUTHOR-STATED THEME</div>
     </div>
     <div class="gap-card__label">${escHtml(g.theme)}</div>
     <div class="gap-card__papers">
@@ -3138,13 +3206,13 @@ function buildRepeatedGapCardV2(g, totalPapers) {
     const evidenceBody = document.createElement("div");
     evidenceBody.hidden = true;
 
-    paperEvidences.forEach(({ paper, section, snippet }) => {
+    paperEvidences.forEach(({ paper, section, snippet, sourcePages }) => {
       const item = document.createElement("div");
       item.className = "trace-evidence-item";
       item.innerHTML = `
         <div class="trace-evidence-item__meta">
           ${LABEL_SOURCE}
-          📄 <strong>${escHtml(paper)}</strong> · <em>${escHtml(section)}</em>
+          📄 <strong>${escHtml(paper)}</strong> · <em>${escHtml(section)}</em>${sourcePages?.length ? ` · page${sourcePages.length > 1 ? "s" : ""} ${escHtml(sourcePages.join(", "))}` : " · page not available"}
         </div>
         <div class="trace-evidence-item__text">${escHtml(snippet || "Evidence not available.")}</div>
       `;
@@ -3202,6 +3270,7 @@ function buildRepeatedGapEvidence(g) {
         results.push({
           paper:   title,
           section: label,
+          sourcePages: field.source_pages || [],
           snippet: relevant.trim().slice(0, 350),
         });
       }
@@ -3857,6 +3926,30 @@ function getMetaValue(paper, key, isList) {
   return getFieldValue(paper, "basic_info", key, isList);
 }
 
+function buildExportFieldProvenance(paper) {
+  const fields = {};
+  const definitions = [
+    ...EXPORT_META_FIELDS.map(({ key, label }) => ({ group: "basic_info", key, label })),
+    ...EXPORT_CONTENT_FIELDS,
+  ];
+  definitions.forEach(({ group, key, label }) => {
+    const field = paper[group]?.[key];
+    const status = paper.pipeline_status === "error" ? "Extraction Error"
+      : !field?.found ? "Not Found"
+      : (field.source_pages?.length || field.evidence) ? "Partially Verified"
+      : "Insufficient Evidence";
+    fields[label] = {
+      status,
+      source: field?.source || "",
+      confidence: field?.confidence || "",
+      original_heading: field?.original_heading || "",
+      source_pages: field?.source_pages || [],
+      evidence: field?.evidence || "",
+    };
+  });
+  return fields;
+}
+
 // ── JSON Export ───────────────────────────────────────────────────────────────
 function exportJSON(papers) {
   const data = papers.map(paper => {
@@ -3867,6 +3960,7 @@ function exportJSON(papers) {
       coverage_pct:    paper.summary?.coverage_pct ?? 0,
       basic_info:      {},
       content:         {},
+      field_provenance: buildExportFieldProvenance(paper),
     };
 
     EXPORT_META_FIELDS.forEach(({ key, label, list }) => {
@@ -3889,7 +3983,7 @@ function exportJSON(papers) {
 function exportCSV(papers) {
   const metaLabels    = EXPORT_META_FIELDS.map(f => f.label);
   const contentLabels = EXPORT_CONTENT_FIELDS.map(f => f.label);
-  const headers       = ["Source File", "Pipeline Status", "Pages", "Coverage %",
+  const headers       = ["Source File", "Pipeline Status", "Pages", "Coverage %", "Field Provenance JSON",
                           ...metaLabels, ...contentLabels];
 
   const rows = papers.map(paper => {
@@ -3898,6 +3992,7 @@ function exportCSV(papers) {
       paper.pipeline_status,
       String(paper.page_count),
       String(paper.summary?.coverage_pct ?? 0),
+      JSON.stringify(buildExportFieldProvenance(paper)),
       ...EXPORT_META_FIELDS.map(({ key, list }) => getMetaValue(paper, key, list)),
       ...EXPORT_CONTENT_FIELDS.map(({ group, key }) => getFieldValue(paper, group, key, false)),
     ];
@@ -3924,6 +4019,7 @@ function exportText(papers) {
   const sec = "─".repeat(60);
 
   const parts = papers.map(paper => {
+    const provenanceFields = buildExportFieldProvenance(paper);
     const lines = [
       SEP,
       `RESEARCH PAPER ANALYSIS`,
@@ -3936,7 +4032,8 @@ function exportText(papers) {
     ];
 
     EXPORT_META_FIELDS.forEach(({ key, label, list }) => {
-      lines.push(`${label}: ${getMetaValue(paper, key, list)}`);
+      const provenance = provenanceFields[label];
+      lines.push(`${label}: ${getMetaValue(paper, key, list)} [${provenance.status}; pages ${provenance.source_pages.join(", ") || "not available"}]`);
     });
 
     lines.push("");
@@ -3945,8 +4042,10 @@ function exportText(papers) {
 
     EXPORT_CONTENT_FIELDS.forEach(({ group, key, label }) => {
       const val = getFieldValue(paper, group, key, false);
+      const provenance = provenanceFields[label];
       lines.push(`\n[ ${label.toUpperCase()} ]`);
       lines.push(val);
+      lines.push(`Evidence status: ${provenance.status} | Pages: ${provenance.source_pages.join(", ") || "not available"} | Source: ${provenance.source || "not available"}`);
     });
 
     lines.push("");
@@ -4645,6 +4744,7 @@ function _buildDdCard(paper, topic) {
   if (topic.type === "meta") {
     // Metadata fields from basic_info
     const f = paper.basic_info?.[topic.key];
+    fieldData = f;
     if (f?.found) {
       displayValue = Array.isArray(f.value)
         ? f.value.join(", ")
@@ -4661,6 +4761,7 @@ function _buildDdCard(paper, topic) {
     const journal = paper.basic_info?.journal;
     const conf    = paper.basic_info?.conference;
     const pub     = paper.basic_info?.publisher;
+    fieldData = journal || conf || pub;
     const venue   = [journal, conf, pub].find(f => f?.found);
     if (venue) {
       displayValue = String(venue.value ?? "");
@@ -4674,6 +4775,7 @@ function _buildDdCard(paper, topic) {
   } else if (topic.type === "entity") {
     // Technical entities extracted by Level 4
     const ents = paper.technical_entities;
+    fieldData = ents;
     if (!ents) {
       displayValue = "Technical entity extraction not available.";
     } else if (topic.key === "numerical_results") {
@@ -4726,6 +4828,14 @@ function _buildDdCard(paper, topic) {
   }
 
   const isFound = statusClass === "dd-card--found";
+  const fieldPages = fieldData?.source_pages || [];
+  const evidenceStatus = paper?.pipeline_status === "error"
+    ? "Extraction Error"
+    : !isFound
+      ? (fieldData ? "Not Found" : "Insufficient Evidence")
+      : ((fieldPages.length || evidence || fieldData?.evidence)
+        ? "Partially Verified"
+        : "Insufficient Evidence");
   card.classList.add(statusClass);
 
   // Card header
@@ -4734,7 +4844,7 @@ function _buildDdCard(paper, topic) {
   cardHdr.innerHTML = `
     <span class="dd-card__icon">${topic.icon}</span>
     <span class="dd-card__label">${escHtml(topic.label)}</span>
-    <span class="dd-source-badge ${sourceBadgeClass}">${sourceLabel || (isFound ? "found" : "missing")}</span>
+    <span class="dd-source-badge ${sourceBadgeClass}">${evidenceStatus} · ${sourceLabel || (isFound ? "detected" : "no source")}</span>
   `;
   card.appendChild(cardHdr);
 
@@ -4851,9 +4961,9 @@ function renderDeepDiveEvidence(panel, result) {
 
   const label = document.createElement("p");
   label.className = "dd-rag-evidence__label";
-  label.textContent = result.evidence_state === "EXACT_SECTION"
-    ? "Paper evidence · exact section match"
-    : "Paper evidence · related passages";
+  label.textContent = `Partially Verified · ${result.evidence_state === "EXACT_SECTION"
+    ? "paper evidence from an exact section match"
+    : "related paper passages"}`;
   panel.appendChild(label);
 
   evidence.slice(0, 5).forEach(item => {

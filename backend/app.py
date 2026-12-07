@@ -27,11 +27,13 @@ from utils.rag_engine         import (
 )
 
 # ── App setup ────────────────────────────────────────────────────────────────
-app = Flask(__name__)
+BASE_DIR     = os.path.dirname(os.path.abspath(__file__))
+FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
+
+app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
 CORS(app)
 
 # Folder where uploaded PDFs are saved (relative to this file)
-BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "..", "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
@@ -77,12 +79,21 @@ def human_readable_size(num_bytes: int) -> str:
 
 @app.route("/", methods=["GET"])
 def home():
-    """Health-check endpoint."""
+    """Serve the frontend in production; return JSON on API ping."""
+    # If the client wants HTML (browser navigation), serve the SPA.
+    accept = request.headers.get("Accept", "")
+    if "text/html" in accept:
+        return app.send_static_file("index.html")
     return jsonify({
         "status":  "ok",
         "message": "Research Paper Analyzer API is running.",
         "version": "1.0.0-final"
     })
+
+
+@app.route("/index.html")
+def index_html():
+    return app.send_static_file("index.html")
 
 
 @app.route("/api/status", methods=["GET"])

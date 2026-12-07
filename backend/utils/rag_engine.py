@@ -694,11 +694,14 @@ def retrieve(
             chunk.get("actual_heading", ""),
             exact_sections,
         )
+        section_context_match = _heading_matches_exact_section(
+            chunk.get("section", ""), exact_sections
+        )
         topic_terms = [
             term for term in exclusive_kws
             if _contains_topic_term(content_lower, term)
         ]
-        if exact_section_match or topic_terms:
+        if exact_section_match or section_context_match or topic_terms:
             raw_by_id.setdefault(chunk["chunk_id"], (0.0, chunk))
 
     # ── Re-rank with keyword + section + exclusive-keyword boosts ─────────────
@@ -716,8 +719,19 @@ def retrieve(
             chunk.get("actual_heading", ""),
             exact_sections,
         )
-        if exclusive_kws and not exact_topic_section and not topic_terms:
+        section_context_match = _heading_matches_exact_section(
+            chunk.get("section", ""), exact_sections
+        )
+        if (exclusive_kws and not exact_topic_section and not section_context_match
+                and not topic_terms and sem_score < 0.50):
+            # Low-similarity candidates with neither topic terms nor a matching
+            # section are weak evidence. High semantic matches and exact
+            # section matches remain eligible even when the lexicon misses.
             continue
+        # Keep semantically retrieved passages even when the fixed topic
+        # vocabulary misses their wording. The topic feature is a ranking
+        # signal, not a relevance gate: one paragraph may support multiple
+        # tabs, and papers frequently use alternative terminology.
         if (
             "reference" in section_lower
             or chunk.get("content_type", "").lower() == "reference"
@@ -762,10 +776,9 @@ def retrieve(
                 if sem_score == 0:
                     exclusive_boost += 0.12
             elif sem_score < 0.50:
-                # If semantic score is not very high AND no exclusive keywords
-                # found, apply a gentle penalty to de-prioritise this chunk
-                # for this topic — it may belong to a different topic.
-                exclusive_penalty = -0.08
+                # If semantic score is weak AND no topic terms are present,
+                # apply a penalty without discarding the candidate.
+                exclusive_penalty = -0.22
 
         # Content-type penalty: references are lower priority
         type_penalty = -0.05 if chunk.get("content_type") == "reference" else 0.0

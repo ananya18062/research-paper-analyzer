@@ -349,7 +349,7 @@ _NUMBERING_RE = re.compile(
     r"^"
     r"(?:Section\s+)?"                          # optional "Section" prefix
     r"("
-    r"[IVXLCDM]+\.?\s*"                         # Roman numeral (I, II, III, IV …)
+    r"(?:[IVXLCDM]+\.|[IVXLCDM]+(?=\s))\s*"  # Roman numeral token must end at punctuation/space
     r"|"
     r"\d+(?:\.\d+)*\.?\s*"                      # Arabic: 1  1.  1.2  1.2.3
     r")"
@@ -452,8 +452,11 @@ def detect_sections(pages: List[dict]) -> dict:
         # ── Look up core in the alias map ─────────────────────────────────────
         category, confidence = _lookup_category(core, bool(numbering))
 
-        if (not numbering and core not in _CATEGORY_MAP
-                and stripped.endswith((".", "?", "!"))):
+        # A bare alias followed by sentence punctuation is usually body text
+        # (e.g. a line-wrapped sentence ending in "evaluation."). Do not
+        # promote it to a section boundary merely because its final word is
+        # also an alias. Numbered academic headings keep their normal path.
+        if (not numbering and stripped.endswith((".", "?", "!"))):
             category = None
 
         # ── References guard: once we enter References, stop matching body ────

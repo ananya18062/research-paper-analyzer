@@ -96,7 +96,7 @@ _KEYWORDS_MARKER = re.compile(
 
 # Lines that are definitely NOT a title
 _NON_TITLE_RE = re.compile(
-    r"(?:^https?://|^www\.|@|\bDOI\b|\bdoi\b|"
+    r"(?:^https?://|^www\.|^\s*[+#*†‡\u2217�]+\s*|@|\bDOI\b|\bdoi\b|\bCite\s+as\s*:|"
     r"\bProceedings\b|\bJournal\b|\bConference\b|\bWorkshop\b|"
     r"\bSymposium\b|\bAbstract\b|\bKeywords?\b|\bIndex Terms\b|"
     r"\bReceived\b|\bAccepted\b|\bPublished\b|"
@@ -104,6 +104,14 @@ _NON_TITLE_RE = re.compile(
     r"\bUniversity\b|\bInstitute\b|\bDepartment\b|\bLaboratory\b|"
     r"\bSchool\s+of\b|\bFaculty\b|^\s*\{|\bORCID\b)",
     re.IGNORECASE
+)
+
+# Short professional-role fragments in journal front matter can resemble
+# personal names to the capitalization-based author parser.
+_NON_AUTHOR_ROLE_RE = re.compile(
+    r"\b(?:analyst|economist|researcher|professor|lecturer|student|"
+    r"consultant|editor|corresponding\s+author)\b",
+    re.IGNORECASE,
 )
 
 # Author-name heuristics: "Firstname Lastname" or "F. Lastname"
@@ -118,7 +126,7 @@ _AFFILIATION_RE = re.compile(
     r"(?:University|Institute|Department|School\s+of|College\s+of|"
     r"Laboratory|Lab\b|Faculty|Centre|Center|Research\s+Group|"
     r"@|\bInc\b|\bLtd\b|\bCorp\b|\bCo\.\b|"
-    r"\bUSA\b|\bUK\b|\bChina\b|\bIndia\b|\bGermany\b|\bFrance\b|"
+    r"\bUSA\b|\bUK\b|\bUnited\s+States\b|\bChina\b|\bIndia\b|\bGermany\b|\bFrance\b|"
     r"\bCA\b|\bNY\b|[A-Z]{2}\s+\d{5})",
     re.IGNORECASE
 )
@@ -265,19 +273,27 @@ def _extract_title(header_lines: List[str], notes: List[str]) -> dict:
     candidates.sort(key=lambda x: (-x[0], x[1]))
     best_score, best_idx, best_text = candidates[0]
 
-    # Academic titles frequently wrap after a colon; include that subtitle
-    # rather than returning a truncated first line.
-    if best_idx + 1 < len(header_lines):
-        next_line = header_lines[best_idx + 1].strip()
-        if (next_line
-                and len(next_line) < 120
-                and (best_text.endswith(":") or next_line[0].islower()
-                     or next_line[0] in ('"', "'", "("))
-                and not _NON_TITLE_RE.search(next_line)
-                and not _AUTHOR_NAME_RE.match(next_line)
-                and not _KEYWORDS_MARKER.match(next_line)):
-            best_text = best_text + " " + next_line
-            notes.append(f"Title: extended across two lines.")
+    # Titles commonly wrap across several lines. Join adjacent title-like
+    # fragments, stopping at author, affiliation, citation, or section cues.
+    next_idx = best_idx + 1
+    while next_idx < min(best_idx + 4, len(header_lines)):
+        next_line = header_lines[next_idx].strip()
+        if (not next_line or len(next_line) > 120
+                or _NON_TITLE_RE.search(next_line)
+                or _AUTHOR_NAME_RE.match(next_line)
+                or _parse_author_line(next_line)
+                or re.search(r",\s*[A-Z][a-z]", next_line)
+                or _KEYWORDS_MARKER.match(next_line)
+                or re.match(r"^(?:abstract|summary)\b", next_line, re.IGNORECASE)
+                or len(best_text) + len(next_line) > 240):
+            break
+        # A title continuation usually follows an unclosed line; a clean,
+        # short name line is a boundary even when it lacks affiliation markers.
+        if best_text.endswith((".", "?", "!")):
+            break
+        best_text += " " + next_line
+        next_idx += 1
+        notes.append("Title: joined wrapped front-matter lines.")
 
     # Drop a trailing footnote marker that PDF extractors commonly attach to
     # the last title line; it is not part of the bibliographic title.
@@ -316,7 +332,7 @@ def _extract_authors(header_lines: List[str], notes: List[str]) -> dict:
             break
 
         # Hard skip: clearly an affiliation or venue line
-        if _AFFILIATION_RE.search(text):
+        if _AFFILIATION_RE.search(text) or _NON_AUTHOR_ROLE_RE.search(text):
             continue
         if _NON_TITLE_RE.search(text):
             continue
@@ -371,7 +387,8 @@ def _parse_author_line(text: str) -> List[str]:
 
     valid = []
     for part in parts:
-        part = re.sub(r"[?†‡*\u2217]+$", "", part).strip()
+        part = re.sub(r"\s+[a-z][+#*?†‡\u2217�]*$", "", part).strip()
+        part = re.sub(r"[?†‡*\u2217�]+$", "", part).strip()
         # Each part should look like a name: at least two words, each starting capital
         words = part.split()
         if len(words) < 2:
