@@ -1,6 +1,9 @@
 # Research Paper Content Analyzer
 
-A locally deployable web application that automates the extraction, organisation, comparison, and analysis of academic research papers in PDF format.
+A web application that automates the extraction, organisation, comparison, and analysis of academic research papers in PDF format.
+
+**Live demo:** [research-paper-analyzer.vercel.app](https://research-paper-analyzer.vercel.app) *(available after Vercel deployment)*  
+**GitHub:** [github.com/ananya18062/research-paper-analyzer](https://github.com/ananya18062/research-paper-analyzer)
 
 ---
 
@@ -37,8 +40,10 @@ A locally deployable web application that automates the extraction, organisation
 
 ```
 research-paper-analyzer/
+├── api/
+│   └── index.py                  # Vercel serverless entry point
 ├── backend/
-│   ├── app.py                    # Flask API server (9 endpoints)
+│   ├── app.py                    # Flask API server (13 endpoints)
 │   ├── requirements.txt          # Python dependencies
 │   └── utils/
 │       ├── file_validator.py     # 5-layer PDF upload validation
@@ -47,20 +52,49 @@ research-paper-analyzer/
 │       ├── metadata_extractor.py # Bibliographic metadata extraction
 │       ├── section_detector.py   # Section heading identification
 │       ├── section_extractor.py  # Section content slicing
-│       └── paper_structure.py    # Unified 27-field document assembly
+│       ├── paper_structure.py    # Unified 27-field document assembly
+│       ├── rag_chunker.py        # Structure-aware chunking for RAG
+│       └── rag_engine.py         # FAISS semantic search + QA
 ├── frontend/
 │   ├── index.html                # Single-page application
-│   ├── css/style.css             # All styles (~1,690 lines)
-│   └── js/main.js                # All frontend logic (~2,066 lines)
-├── uploads/                      # Uploaded PDFs stored here
+│   ├── css/style.css             # All styles
+│   └── js/main.js                # All frontend logic
+├── uploads/                      # Uploaded PDFs (local only; .gitignore'd)
+├── vercel.json                   # Vercel deployment config
+├── requirements.txt              # Root-level deps for Vercel build
+├── Procfile                      # Gunicorn start command (alternative hosting)
+├── render.yaml                   # Render.com config (alternative hosting)
 ├── .gitignore
-├── README.md
-└── PROJECT_DOCUMENTATION.md     # Full project documentation
+└── README.md
 ```
 
 ---
 
-## Setup Instructions
+## Deployment (Vercel — free, always on)
+
+The app runs on Vercel's free hobby plan with no sleep or cold-start penalties beyond the first request after a long idle period.
+
+### One-time setup
+
+1. Go to [vercel.com](https://vercel.com) and sign in with your GitHub account.
+2. Click **"Add New Project"** → import **`ananya18062/research-paper-analyzer`**.
+3. Leave all settings as defaults — Vercel reads `vercel.json` automatically.
+4. Click **"Deploy"**.
+
+Build time is roughly 3–5 minutes (downloads `sentence-transformers` model on first request). Once live, you get a permanent URL like `https://research-paper-analyzer.vercel.app`.
+
+### Notes on the free tier
+
+| Concern | Behaviour |
+|---------|-----------|
+| **Uploaded files** | Stored in `/tmp` — ephemeral per function instance. Files persist while the instance is warm (minutes to hours) but disappear on cold start. For a demo/academic tool this is fine. |
+| **RAG index** | Rebuilt per warm instance; cached in `/tmp/.rag_cache` within that instance. Fast after the first query on a warm instance. |
+| **Function size** | `maxLambdaSize: 50mb` set in `vercel.json` to accommodate `faiss-cpu` and `sentence-transformers`. |
+| **Always on** | Vercel does not spin down hobby deployments. Functions cold-start on first hit after idle, then stay warm. |
+
+---
+
+## Setup Instructions (local)
 
 ### 1. Prerequisites
 

@@ -33,8 +33,11 @@ FRONTEND_DIR = os.path.join(BASE_DIR, "..", "frontend")
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
 CORS(app)
 
-# Folder where uploaded PDFs are saved (relative to this file)
-UPLOAD_DIR = os.path.join(BASE_DIR, "..", "uploads")
+# Folder where uploaded PDFs are saved.
+# On Vercel (and any read-only filesystem), only /tmp is writable.
+# Locally we keep the sibling uploads/ directory for convenience.
+_IS_VERCEL  = os.environ.get("VERCEL") == "1"
+UPLOAD_DIR  = "/tmp/uploads" if _IS_VERCEL else os.path.join(BASE_DIR, "..", "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 # ── Simple in-process result cache ───────────────────────────────────────────

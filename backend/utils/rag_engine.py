@@ -245,10 +245,12 @@ _TOPIC_EXCLUSIVE_KEYWORDS: Dict[str, List[str]] = {
     ],
 }
 
-# Where to cache FAISS indexes + embeddings between server restarts
+# Where to cache FAISS indexes + embeddings between server restarts.
+# On Vercel only /tmp is writable; use it when the VERCEL env var is set.
 _BASE_DIR   = Path(__file__).parent.parent
-_CACHE_DIR  = _BASE_DIR / ".rag_cache"
-_CACHE_DIR.mkdir(exist_ok=True)
+_CACHE_DIR  = Path("/tmp/.rag_cache") if os.environ.get("VERCEL") == "1" \
+              else _BASE_DIR / ".rag_cache"
+_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
 # Query intent → preferred sections mapping
 _INTENT_SECTIONS: Dict[str, List[str]] = {
